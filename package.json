@@ -1,0 +1,17 @@
+{
+  "name": "customer-management",
+  "version": "1.0.0",
+  "description": "Customer management REST API for Alpha Development Team",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "express": "5.3.0"
+  },
+  "devDependencies": {
+    "supertest": "7.3.2",
+    "vitest": "5.1.2"
+  }
+}
