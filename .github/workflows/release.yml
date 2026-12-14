@@ -38,7 +38,11 @@ jobs:
           echo "image_ref=${IMAGE_REF}" >> "$GITHUB_OUTPUT"
 
       - name: Build Docker image
-        run: docker build -t "${{ steps.vars.outputs.image_ref }}" .
+        run: >-
+          docker build
+          --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}"
+          --label "org.opencontainers.image.revision=${{ github.sha }}"
+          -t "${{ steps.vars.outputs.image_ref }}" .
 
       - name: Run Trivy JSON scan for audit summary
         uses: aquasecurity/trivy-action@v0.36.0
