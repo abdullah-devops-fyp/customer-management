@@ -1,0 +1,114 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-scan-publish:
+    name: Test, Build, Trivy Scan and Publish to GHCR
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Set lowercase image reference
+        id: vars
+        run: |
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE_REF="ghcr.io/${OWNER_LOWER}/customer-management:${{ github.sha }}"
+          echo "image_ref=${IMAGE_REF}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Docker image
+        run: docker build -t "${{ steps.vars.outputs.image_ref }}" .
+
+      - name: Run Trivy JSON scan for audit summary
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.vars.outputs.image_ref }}
+          format: json
+          output: trivy-report.json
+          exit-code: "0"
+
+      - name: Generate scan summary JSON
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const report = fs.existsSync("trivy-report.json")
+              ? JSON.parse(fs.readFileSync("trivy-report.json", "utf8"))
+              : { Results: [] };
+            const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+            for (const r of report.Results || []) {
+              for (const v of r.Vulnerabilities || []) {
+                const sev = (v.Severity || "UNKNOWN").toUpperCase();
+                if (sev in counts) counts[sev]++;
+                else counts.UNKNOWN++;
+              }
+            }
+            const summary = {
+              commitSha: process.env.GITHUB_SHA,
+              imageRef: process.env.IMAGE_REF,
+              scannedAt: new Date().toISOString(),
+              scannerVersion: "trivy-action@v0.36.0",
+              scanStatus: fs.existsSync("trivy-report.json") ? "completed" : "error",
+              criticalCount: counts.CRITICAL,
+              highCount: counts.HIGH,
+              mediumCount: counts.MEDIUM,
+              lowCount: counts.LOW,
+              unknownCount: counts.UNKNOWN,
+              policyResult: (counts.CRITICAL + counts.HIGH) > 0 ? "blocked" : "passed",
+              workflowRunUrl: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
+              reportRef: "trivy-scan-report"
+            };
+            fs.writeFileSync("scan-summary.json", JSON.stringify(summary, null, 2));
+            console.log(JSON.stringify(summary, null, 2));
+          '
+        env:
+          IMAGE_REF: ${{ steps.vars.outputs.image_ref }}
+
+      - name: Upload Trivy scan report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-scan-report
+          path: |
+            trivy-report.json
+            scan-summary.json
+          retention-days: 14
+
+      - name: Enforce Trivy security gate (block CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.vars.outputs.image_ref }}
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push SHA-tagged image to GHCR
+        run: docker push "${{ steps.vars.outputs.image_ref }}"

@@ -14,4 +14,12 @@ describe('Node template endpoints', () => {
     expect(res.status).toBe(200)
     expect(res.body.runtime).toBe('node')
   })
+
+  it('GET /metrics returns Prometheus request metrics', async () => {
+    await request(app).get('/health')
+    const res = await request(app).get('/metrics')
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('http_requests_total')
+    expect(res.text).toContain('http_request_duration_seconds')
+  })
 })
