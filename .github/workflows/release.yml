@@ -116,3 +116,46 @@ jobs:
 
       - name: Push SHA-tagged image to GHCR
         run: docker push "${{ steps.vars.outputs.image_ref }}"
+
+  # GitOps update (PD-8, ADR 0024): runs only after the image passed the tests
+  # and the Trivy gate and was pushed. Commits the SHA to devops-deployments;
+  # Argo CD then syncs it. This job never talks to a cluster.
+  deploy-staging:
+    name: Update staging values in devops-deployments
+    needs: build-scan-publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: devops-deployments-customer-management
+      cancel-in-progress: false
+    steps:
+      - name: Commit the image SHA to the staging values
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOYMENTS_DEPLOY_KEY }}
+          APP: "customer-management"
+          ENV_NAME: staging
+          IMAGE_SHA: ${{ github.sha }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deployments_key && chmod 600 ~/.ssh/deployments_key
+          # GitHub's published SSH host key (docs.github.com, "GitHub's SSH key fingerprints").
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/deployments_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          git clone --depth 1 "git@github.com:${OWNER}/devops-deployments.git" deployments
+          cd deployments
+          FILE="${APP}/environments/${ENV_NAME}/values.yaml"
+          test -f "$FILE"
+          sed -i -E "s/^(  tag: ).*/\1\"${IMAGE_SHA}\"/" "$FILE"
+          grep -q "tag: \"${IMAGE_SHA}\"" "$FILE"
+          if git diff --quiet; then echo "Already at ${IMAGE_SHA}"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "${APP}: deploy ${IMAGE_SHA} to ${ENV_NAME}"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
+          exit 1
+      - name: Remove the deploy key
+        if: always()
+        run: rm -f ~/.ssh/deployments_key
