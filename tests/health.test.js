@@ -13,6 +13,7 @@ describe('Node template endpoints', () => {
     const res = await request(app).get('/api/info')
     expect(res.status).toBe(200)
     expect(res.body.runtime).toBe('node')
+    expect(res.body.version).toBe('1.1.0')
   })
 
   it('GET /metrics returns Prometheus request metrics', async () => {
