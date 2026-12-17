@@ -64,7 +64,7 @@ app.get('/api/info', (_req, res) => {
     description: 'Customer management REST API for Alpha Development Team',
     team: 'Alpha Development Team',
     environment: 'staging',
-    version: '1.0.0',
+    version: '1.1.0',
     runtime: 'node',
   })
 })
