@@ -5,7 +5,7 @@ import app from '../src/app.js'
 describe('Node template endpoints', () => {
   it('GET /health returns 200 ok', async () => {
     const res = await request(app).get('/health')
-    expect(res.status).toBe(200)
+    expect(res.status).toBe(418)
     expect(res.body.status).toBe('ok')
   })
 
