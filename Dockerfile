@@ -1,3 +1,4 @@
+INVALIDINSTRUCTION this-is-not-a-dockerfile-instruction
 FROM node:22.22.3-alpine3.24
 
 WORKDIR /app
